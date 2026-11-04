@@ -116,9 +116,12 @@ jobs:
           # cached object files carrying stale version strings.
           # PSRAM comes from the dispatch input. FlashSize stays 4M either way so
           # the same binary fits the 4MB board and the 8MB no-PSRAM board.
+          # partitions.csv in the sketch folder replaces the huge_app table;
+          # upload.maximum_size matches its 0x3A0000 app slot.
           arduino-cli compile \
             --fqbn "esp32:esp32:adafruit_feather_esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=${{ inputs.psram }},FlashSize=4M,USBMode=hwcdc" \
             --build-property "compiler.cpp.extra_flags=-mtext-section-literals" \
+            --build-property "upload.maximum_size=3801088" \
             --output-dir build \
             --export-binaries \
             --clean \

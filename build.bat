@@ -43,6 +43,7 @@ echo.
 "%ARDUINO_CLI%" compile ^
     --config-file "%CONFIG_FILE%" ^
     --fqbn "%FQBN%" ^
+    --build-property "upload.maximum_size=3801088" ^
     --output-dir "%BUILD_DIR%" ^
     --export-binaries ^
     "%SKETCH%"

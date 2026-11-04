@@ -1,0 +1,19 @@
+# Vail Summit partition table (4MB flash, no OTA)
+#
+# Same as the core's huge_app layout except SPIFFS shrinks from 896KB to
+# 256KB and the app slot grows from 3MB to 3.625MB. SPIFFS only holds
+# caches that rebuild on their own (QSO stats cache, satellite TLE and
+# transmitter fallback copies), so the one-time reformat after this change
+# loses nothing. nvs keeps its offset, so settings survive.
+#
+# arduino-esp32 copies this file over the PartitionScheme table at build
+# time. The app size limit still comes from the FQBN, so builds must pass
+#   --build-property upload.maximum_size=3801088
+# (0x3A0000) or anything over 3MB is rejected as too big.
+#
+# Name,   Type, SubType,  Offset,   Size,     Flags
+nvs,      data, nvs,      0x9000,   0x5000,
+otadata,  data, ota,      0xe000,   0x2000,
+app0,     app,  ota_0,    0x10000,  0x3A0000,
+spiffs,   data, spiffs,   0x3B0000, 0x40000,
+coredump, data, coredump, 0x3F0000, 0x10000,
