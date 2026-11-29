@@ -28,7 +28,7 @@ Copy-Item -Path 'C:\vs\arduino-cli\*' -Destination 'C:\acli' -Recurse -Force
 
 ```powershell
 cd C:\acli
-.\arduino-cli.exe compile --config-file arduino-cli.yaml --fqbn "esp32:esp32:adafruit_feather_esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=enabled,FlashSize=4M,USBMode=hwcdc" --output-dir C:\vs\build --export-binaries C:\vs
+.\arduino-cli.exe compile --config-file arduino-cli.yaml --fqbn "esp32:esp32:adafruit_feather_esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=enabled,FlashSize=4M,USBMode=hwcdc" --build-property "upload.maximum_size=3801088" --output-dir C:\vs\build --export-binaries C:\vs
 ```
 
 #### Uploading
@@ -58,6 +58,7 @@ No path length issues on Linux/macOS:
 cd arduino-cli
 ./arduino-cli compile --config-file arduino-cli.yaml \
   --fqbn "esp32:esp32:adafruit_feather_esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=enabled,FlashSize=4M,USBMode=hwcdc" \
+  --build-property "upload.maximum_size=3801088" \
   ..
 ```
 

@@ -44,12 +44,27 @@ StorageStats storageStats = {0};
 // QSO storage ready flag
 bool qsoStorageReady = false;
 
+// Set when the SPIFFS stats cache is missing, unreadable or incomplete (first
+// boot, or the one-time SPIFFS reformat after a partition change), or when
+// SPIFFS can't be mounted at all. The stats are then rebuilt from the SD card
+// logs once the card is ready, instead of counting up from zero. While it is
+// set, saveMetadata() won't write a cache, so partial totals are never stored
+// as if they were complete; the flag only clears after a clean rebuild.
+static bool qsoMetadataNeedsRebuild = false;
+
+// Day files bigger than this are not parsed during a rebuild. It bounds how
+// long one file can hold up boot, and saveQSO() could not load a file that
+// size anyway. A skipped file counts as a failed rebuild.
+#define QSO_REBUILD_MAX_FILE_BYTES (512UL * 1024UL)
+
 // ============================================
 // Forward Declarations
 // ============================================
 
 void loadMetadata();
 void saveMetadata();
+void recalculateMetadata();
+bool rebuildMetadataFromSD();
 void regenerateADIFFiles(const char* date);
 void generateMasterADIF();
 void generateDailyADIF(const char* date);
@@ -72,6 +87,7 @@ bool initMetadataStorage() {
     // Format and try again
     if (!SPIFFS.begin(true)) {
       Serial.println("ERROR: SPIFFS format and mount failed!");
+      qsoMetadataNeedsRebuild = true;  // no cache to trust; count from SD
       return false;
     }
   }
@@ -117,6 +133,14 @@ bool initQSOStorage() {
     Serial.println("ERROR: Failed to create /qso directory on SD card");
     qsoStorageReady = false;
     return false;
+  }
+
+  // Rebuild before marking storage ready, so a QSO saved from the web API
+  // can't land in the middle of the scan. rebuildMetadataFromSD() clears
+  // qsoMetadataNeedsRebuild only when every log file was read; otherwise it
+  // stays set and the rebuild runs again on the next init.
+  if (qsoMetadataNeedsRebuild) {
+    rebuildMetadataFromSD();
   }
 
   Serial.println("QSO storage initialized successfully on SD card");
@@ -183,13 +207,15 @@ void loadMetadata() {
   memset(&storageStats, 0, sizeof(StorageStats));
 
   if (!SPIFFS.exists(METADATA_FILE)) {
-    Serial.println("No metadata file found, starting fresh");
+    Serial.println("No metadata file found, will rebuild from SD");
+    qsoMetadataNeedsRebuild = true;
     return;
   }
 
   File file = SPIFFS.open(METADATA_FILE, "r");
   if (!file) {
-    Serial.println("Failed to open metadata file");
+    Serial.println("Failed to open metadata file, will rebuild from SD");
+    qsoMetadataNeedsRebuild = true;
     return;
   }
 
@@ -199,10 +225,33 @@ void loadMetadata() {
   file.close();
 
   if (error) {
-    Serial.print("Failed to parse metadata: ");
+    Serial.print("Failed to parse metadata, will rebuild from SD: ");
     Serial.println(error.c_str());
+    qsoMetadataNeedsRebuild = true;
     return;
   }
+
+  // Valid JSON isn't enough: a cache missing any of its fields, or holding
+  // a count that isn't a non-negative integer, would load as wrong totals.
+  bool valid = doc["totalLogs"].is<int>() && doc["totalLogs"].as<int>() >= 0 &&
+               doc["oldestLogId"].is<unsigned long>() &&
+               doc["newestLogId"].is<unsigned long>() &&
+               doc["logsByBand"].is<JsonArray>() && doc["logsByBand"].size() == 10 &&
+               doc["logsByMode"].is<JsonArray>() && doc["logsByMode"].size() == 8;
+  if (valid) {
+    for (JsonVariant v : doc["logsByBand"].as<JsonArray>()) {
+      if (!v.is<int>() || v.as<int>() < 0) valid = false;
+    }
+    for (JsonVariant v : doc["logsByMode"].as<JsonArray>()) {
+      if (!v.is<int>() || v.as<int>() < 0) valid = false;
+    }
+  }
+  if (!valid) {
+    Serial.println("Metadata incomplete, will rebuild from SD");
+    qsoMetadataNeedsRebuild = true;
+    return;
+  }
+  qsoMetadataNeedsRebuild = false;
 
   // Load statistics
   storageStats.totalLogs = doc["totalLogs"] | 0;
@@ -226,6 +275,9 @@ void loadMetadata() {
  * Save metadata to SPIFFS
  */
 void saveMetadata() {
+  // Totals are known to be incomplete; don't store them as a valid cache.
+  if (qsoMetadataNeedsRebuild) return;
+
   // Create JSON document
   JsonDocument doc(psramJsonAllocator());
 
@@ -922,67 +974,126 @@ int getTotalLogs() {
 }
 
 /*
- * Recalculate metadata by scanning all QSO files
- * Useful if metadata gets out of sync
+ * Count every QSO in the SD card logs. Doesn't check qsoStorageReady, so
+ * initQSOStorage() can run it before storage is opened up to writers.
+ *
+ * Returns true only if every day file was read. Then the totals replace
+ * storageStats, qsoMetadataNeedsRebuild clears and the cache is saved.
+ * Otherwise (no /qso, or a day file that is too big, unreadable, bad JSON
+ * or has no "logs" array) the current totals are kept, the rebuild stays
+ * pending and the SPIFFS cache is deleted, so the next boot rebuilds instead
+ * of trusting an old cache.
  */
-void recalculateMetadata() {
-  if (!isQSOStorageReady()) return;
+static bool failMetadataRebuild() {
+  qsoMetadataNeedsRebuild = true;
+  if (SPIFFS.exists(METADATA_FILE) && !SPIFFS.remove(METADATA_FILE)) {
+    // Couldn't delete it; truncate it instead, which fails to parse next boot.
+    File f = SPIFFS.open(METADATA_FILE, "w");
+    if (f) f.close();
+    else Serial.println("WARNING: couldn't invalidate the stats cache");
+  }
+  return false;
+}
+
+bool rebuildMetadataFromSD() {
+  if (!sdCardAvailable) return false;
 
   Serial.println("Recalculating metadata from SD card...");
 
-  memset(&storageStats, 0, sizeof(StorageStats));
-
   File root = SD.open(QSO_DIR);
   if (!root || !root.isDirectory()) {
-    return;
+    if (root) root.close();
+    Serial.println("Can't open /qso, keeping current totals");
+    return failMetadataRebuild();
   }
+
+  StorageStats fresh;
+  memset(&fresh, 0, sizeof(fresh));
+  int failedFiles = 0;
 
   File file = root.openNextFile();
   while (file) {
     String filename = file.name();
 
     if (filename.endsWith(".json")) {
-      JsonDocument doc(psramJsonAllocator());
-      DeserializationError error = deserializeJson(doc, file);
+      if (file.size() > QSO_REBUILD_MAX_FILE_BYTES) {
+        Serial.printf("Skipping %s: %u bytes is too big to parse\n",
+                      filename.c_str(), (unsigned)file.size());
+        failedFiles++;
+      } else {
+        JsonDocument doc(psramJsonAllocator());
+        DeserializationError error = deserializeJson(doc, file);
 
-      if (!error) {
-        JsonArray logs = doc["logs"];
-        for (JsonObject logObj : logs) {
-          storageStats.totalLogs++;
+        if (error) {
+          Serial.printf("Skipping %s: %s\n", filename.c_str(), error.c_str());
+          failedFiles++;
+        } else if (!doc["logs"].is<JsonArray>()) {
+          Serial.printf("Skipping %s: no logs array\n", filename.c_str());
+          failedFiles++;
+        } else {
+          JsonArray logs = doc["logs"];
+          for (JsonVariant entry : logs) {
+            // Anything that isn't a QSO object isn't a contact; don't count it.
+            if (!entry.is<JsonObject>()) continue;
+            JsonObject logObj = entry.as<JsonObject>();
+            fresh.totalLogs++;
 
-          unsigned long id = logObj["id"] | 0;
-          if (storageStats.oldestLogId == 0 || id < storageStats.oldestLogId) {
-            storageStats.oldestLogId = id;
-          }
-          if (id > storageStats.newestLogId) {
-            storageStats.newestLogId = id;
-          }
+            // A QSO without an id still counts, but can't move the id range.
+            unsigned long id = logObj["id"] | 0UL;
+            if (id != 0) {
+              if (fresh.oldestLogId == 0 || id < fresh.oldestLogId) {
+                fresh.oldestLogId = id;
+              }
+              if (id > fresh.newestLogId) {
+                fresh.newestLogId = id;
+              }
+            }
 
-          const char* band = logObj["band"] | "";
-          int bandIdx = getBandIndex(band);
-          if (bandIdx >= 0) {
-            storageStats.logsByBand[bandIdx]++;
-          }
+            const char* band = logObj["band"] | "";
+            int bandIdx = getBandIndex(band);
+            if (bandIdx >= 0) {
+              fresh.logsByBand[bandIdx]++;
+            }
 
-          const char* mode = logObj["mode"] | "";
-          int modeIdx = getModeIndex(mode);
-          if (modeIdx >= 0) {
-            storageStats.logsByMode[modeIdx]++;
+            const char* mode = logObj["mode"] | "";
+            int modeIdx = getModeIndex(mode);
+            if (modeIdx >= 0) {
+              fresh.logsByMode[modeIdx]++;
+            }
           }
         }
       }
     }
 
     file.close();
+    esp_task_wdt_reset();  // big logs can take a while; harmless if the task isn't subscribed
     file = root.openNextFile();
   }
 
   root.close();
+
+  if (failedFiles > 0) {
+    Serial.printf("%d log file(s) couldn't be read; keeping current totals\n",
+                  failedFiles);
+    return failMetadataRebuild();
+  }
+
+  storageStats = fresh;
+  qsoMetadataNeedsRebuild = false;
   saveMetadata();
 
   Serial.print("Recalculated: ");
   Serial.print(storageStats.totalLogs);
   Serial.println(" total QSOs");
+  return true;
+}
+
+/*
+ * Recount the stats after a log was edited or deleted.
+ */
+void recalculateMetadata() {
+  if (!isQSOStorageReady()) return;
+  rebuildMetadataFromSD();
 }
 
 #endif // QSO_LOGGER_STORAGE_H

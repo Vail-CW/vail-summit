@@ -16,7 +16,7 @@ Select **Adafruit Feather ESP32-S3 2MB PSRAM** from the boards menu, then config
 | **Upload Mode** | UART0 / Hardware CDC | |
 | **Flash Size** | 4MB (32Mb) | |
 | **PSRAM** | QSPI PSRAM | **NOT OPI** - OPI causes PSRAM detection failures |
-| **Partition Scheme** | Huge APP (3MB No OTA/1MB SPIFFS) | Provides 3MB app space + 1MB storage |
+| **Partition Scheme** | Huge APP (3MB No OTA/1MB SPIFFS), replaced by `partitions.csv` | The sketch folder's `partitions.csv` overrides it: 3.625MB app slot + 256KB SPIFFS |
 | **Upload Speed** | 921600 | |
 
 **⚠️ Critical Settings:**
@@ -69,6 +69,7 @@ arduino morse_trainer/morse_trainer_menu.ino
 # Compile with required board options
 arduino-cli compile \
   --fqbn "esp32:esp32:adafruit_feather_esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=enabled,FlashSize=4M" \
+  --build-property "upload.maximum_size=3801088" \
   vail-summit/
 
 # Upload (replace COM<X> with your port)
@@ -79,7 +80,8 @@ arduino-cli upload -p COM<X> \
 
 **FQBN Options Explained:**
 - `CDCOnBoot=cdc` - Enable USB CDC for serial output
-- `PartitionScheme=huge_app` - 3MB app space, 1MB SPIFFS
+- `PartitionScheme=huge_app` - placeholder; `partitions.csv` in the sketch folder replaces it with a 3.625MB app slot and 256KB SPIFFS
+- `--build-property "upload.maximum_size=3801088"` - makes the size check match that 3.625MB app slot (without it, builds over 3MB are rejected)
 - `PSRAM=enabled` - Enable PSRAM (auto-detects QSPI/OPI)
 - `FlashSize=4M` - 4MB flash
 
@@ -196,7 +198,7 @@ Copy-Item -Force 'C:\vs\lv_conf.h' 'C:\acli\user\libraries\lv_conf.h'
 **Compiling:**
 ```powershell
 cd C:\acli
-.\arduino-cli.exe compile --config-file arduino-cli.yaml --fqbn "esp32:esp32:adafruit_feather_esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=enabled,FlashSize=4M,USBMode=hwcdc" --output-dir C:\vs\build --export-binaries C:\vs
+.\arduino-cli.exe compile --config-file arduino-cli.yaml --fqbn "esp32:esp32:adafruit_feather_esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=enabled,FlashSize=4M,USBMode=hwcdc" --build-property "upload.maximum_size=3801088" --output-dir C:\vs\build --export-binaries C:\vs
 ```
 
 The compiled binaries land in `C:\vs\build\` as `vail-summit.ino.bin`, `vail-summit.ino.bootloader.bin`, and `vail-summit.ino.partitions.bin`. To distribute via the flasher, attach them to a GitHub Release on `Vail-CW/vail-summit` (or use Option 1 instead, which does this for you).
@@ -229,6 +231,7 @@ cp ../lv_conf.h user/libraries/lv_conf.h
 
 ./arduino-cli compile --config-file arduino-cli.yaml \
   --fqbn "esp32:esp32:adafruit_feather_esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app,PSRAM=enabled,FlashSize=4M,USBMode=hwcdc" \
+  --build-property "upload.maximum_size=3801088" \
   --output-dir ../build --export-binaries ..
 ```
 
