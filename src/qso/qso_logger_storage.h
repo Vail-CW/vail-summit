@@ -44,12 +44,19 @@ StorageStats storageStats = {0};
 // QSO storage ready flag
 bool qsoStorageReady = false;
 
+// Set when the SPIFFS stats cache is missing or unreadable (first boot, or
+// the one-time SPIFFS reformat after a partition change). The stats are then
+// rebuilt from the SD card logs once the card is ready, instead of counting
+// up from zero.
+static bool qsoMetadataNeedsRebuild = false;
+
 // ============================================
 // Forward Declarations
 // ============================================
 
 void loadMetadata();
 void saveMetadata();
+void recalculateMetadata();
 void regenerateADIFFiles(const char* date);
 void generateMasterADIF();
 void generateDailyADIF(const char* date);
@@ -122,6 +129,11 @@ bool initQSOStorage() {
   Serial.println("QSO storage initialized successfully on SD card");
   qsoStorageReady = true;
 
+  if (qsoMetadataNeedsRebuild) {
+    recalculateMetadata();
+    qsoMetadataNeedsRebuild = false;
+  }
+
   // Print storage info
   Serial.print("Total logs: ");
   Serial.println(storageStats.totalLogs);
@@ -183,13 +195,15 @@ void loadMetadata() {
   memset(&storageStats, 0, sizeof(StorageStats));
 
   if (!SPIFFS.exists(METADATA_FILE)) {
-    Serial.println("No metadata file found, starting fresh");
+    Serial.println("No metadata file found, will rebuild from SD");
+    qsoMetadataNeedsRebuild = true;
     return;
   }
 
   File file = SPIFFS.open(METADATA_FILE, "r");
   if (!file) {
-    Serial.println("Failed to open metadata file");
+    Serial.println("Failed to open metadata file, will rebuild from SD");
+    qsoMetadataNeedsRebuild = true;
     return;
   }
 
@@ -199,10 +213,12 @@ void loadMetadata() {
   file.close();
 
   if (error) {
-    Serial.print("Failed to parse metadata: ");
+    Serial.print("Failed to parse metadata, will rebuild from SD: ");
     Serial.println(error.c_str());
+    qsoMetadataNeedsRebuild = true;
     return;
   }
+  qsoMetadataNeedsRebuild = false;
 
   // Load statistics
   storageStats.totalLogs = doc["totalLogs"] | 0;
@@ -974,6 +990,7 @@ void recalculateMetadata() {
     }
 
     file.close();
+    esp_task_wdt_reset();  // big logs can take a while; harmless if the task isn't subscribed
     file = root.openNextFile();
   }
 

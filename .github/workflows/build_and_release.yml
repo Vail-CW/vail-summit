@@ -140,6 +140,33 @@ jobs:
           [ -f vail-summit.ino.merged.bin ]     && mv vail-summit.ino.merged.bin     merged.bin || true
           ls -lh
 
+      - name: Check the partition table and app size
+        working-directory: build
+        run: |
+          # upload.maximum_size above only matches the real app slot if the
+          # build used partitions.csv. Read the app0 size back out of the
+          # generated partitions.bin and fail if the table or the app don't fit.
+          python3 - <<'PY'
+          import os, struct, sys
+          data = open("partitions.bin", "rb").read()
+          app0 = None
+          for off in range(0, len(data), 32):
+              magic, ptype, subtype, offset, size = struct.unpack_from("<HBBII", data, off)
+              if magic != 0x50AA:
+                  break
+              name = data[off + 12:off + 28].split(b"\0")[0].decode()
+              print(f"{name:10} type {ptype} sub {subtype:#04x} offset {offset:#08x} size {size:#08x}")
+              if name == "app0":
+                  app0 = size
+          expected = 0x3A0000
+          if app0 != expected:
+              sys.exit(f"app0 is {app0!r}, expected {expected:#x}: partitions.csv was not used")
+          app = os.path.getsize("vail-summit.bin")
+          print(f"app {app} bytes, {app * 100 // app0}% of the app slot")
+          if app > app0:
+              sys.exit("app does not fit in app0")
+          PY
+
       - name: Capture firmware version + source SHA
         id: ver
         run: |

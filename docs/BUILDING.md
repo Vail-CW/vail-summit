@@ -16,7 +16,7 @@ Select **Adafruit Feather ESP32-S3 2MB PSRAM** from the boards menu, then config
 | **Upload Mode** | UART0 / Hardware CDC | |
 | **Flash Size** | 4MB (32Mb) | |
 | **PSRAM** | QSPI PSRAM | **NOT OPI** - OPI causes PSRAM detection failures |
-| **Partition Scheme** | Huge APP (3MB No OTA/1MB SPIFFS) | Provides 3MB app space + 1MB storage |
+| **Partition Scheme** | Huge APP (3MB No OTA/1MB SPIFFS), replaced by `partitions.csv` | The sketch folder's `partitions.csv` overrides it: 3.625MB app slot + 256KB SPIFFS |
 | **Upload Speed** | 921600 | |
 
 **⚠️ Critical Settings:**
