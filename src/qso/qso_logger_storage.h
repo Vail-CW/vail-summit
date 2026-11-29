@@ -231,13 +231,22 @@ void loadMetadata() {
     return;
   }
 
-  // Valid JSON isn't enough: a cache missing any of its fields would load as
-  // zeros and hide the real totals.
-  if (!doc["totalLogs"].is<int>() ||
-      !doc["oldestLogId"].is<unsigned long>() ||
-      !doc["newestLogId"].is<unsigned long>() ||
-      !doc["logsByBand"].is<JsonArray>() || doc["logsByBand"].size() != 10 ||
-      !doc["logsByMode"].is<JsonArray>() || doc["logsByMode"].size() != 8) {
+  // Valid JSON isn't enough: a cache missing any of its fields, or holding
+  // a count that isn't a non-negative integer, would load as wrong totals.
+  bool valid = doc["totalLogs"].is<int>() && doc["totalLogs"].as<int>() >= 0 &&
+               doc["oldestLogId"].is<unsigned long>() &&
+               doc["newestLogId"].is<unsigned long>() &&
+               doc["logsByBand"].is<JsonArray>() && doc["logsByBand"].size() == 10 &&
+               doc["logsByMode"].is<JsonArray>() && doc["logsByMode"].size() == 8;
+  if (valid) {
+    for (JsonVariant v : doc["logsByBand"].as<JsonArray>()) {
+      if (!v.is<int>() || v.as<int>() < 0) valid = false;
+    }
+    for (JsonVariant v : doc["logsByMode"].as<JsonArray>()) {
+      if (!v.is<int>() || v.as<int>() < 0) valid = false;
+    }
+  }
+  if (!valid) {
     Serial.println("Metadata incomplete, will rebuild from SD");
     qsoMetadataNeedsRebuild = true;
     return;
@@ -970,11 +979,17 @@ int getTotalLogs() {
  *
  * Returns true only if every day file was read. Then the totals replace
  * storageStats, qsoMetadataNeedsRebuild clears and the cache is saved.
- * If /qso can't be opened, the current totals are kept. If some file can't
- * be read (too big, unreadable, bad JSON), the partial totals are used for
- * now, since they beat zero, but they are not saved and the rebuild stays
- * pending.
+ * Otherwise (no /qso, or a day file that is too big, unreadable, bad JSON
+ * or has no "logs" array) the current totals are kept, the rebuild stays
+ * pending and the SPIFFS cache is deleted, so the next boot rebuilds instead
+ * of trusting an old cache.
  */
+static bool failMetadataRebuild() {
+  qsoMetadataNeedsRebuild = true;
+  if (SPIFFS.exists(METADATA_FILE)) SPIFFS.remove(METADATA_FILE);
+  return false;
+}
+
 bool rebuildMetadataFromSD() {
   if (!sdCardAvailable) return false;
 
@@ -984,8 +999,7 @@ bool rebuildMetadataFromSD() {
   if (!root || !root.isDirectory()) {
     if (root) root.close();
     Serial.println("Can't open /qso, keeping current totals");
-    qsoMetadataNeedsRebuild = true;
-    return false;
+    return failMetadataRebuild();
   }
 
   StorageStats fresh;
@@ -1007,6 +1021,9 @@ bool rebuildMetadataFromSD() {
 
         if (error) {
           Serial.printf("Skipping %s: %s\n", filename.c_str(), error.c_str());
+          failedFiles++;
+        } else if (!doc["logs"].is<JsonArray>()) {
+          Serial.printf("Skipping %s: no logs array\n", filename.c_str());
           failedFiles++;
         } else {
           JsonArray logs = doc["logs"];
@@ -1043,15 +1060,14 @@ bool rebuildMetadataFromSD() {
   }
 
   root.close();
-  storageStats = fresh;
 
   if (failedFiles > 0) {
-    Serial.printf("Recalculated %d QSOs, but %d log file(s) couldn't be read; "
-                  "not saving the cache\n",storageStats.totalLogs, failedFiles);
-    qsoMetadataNeedsRebuild = true;
-    return false;
+    Serial.printf("%d log file(s) couldn't be read; keeping current totals\n",
+                  failedFiles);
+    return failMetadataRebuild();
   }
 
+  storageStats = fresh;
   qsoMetadataNeedsRebuild = false;
   saveMetadata();
 
