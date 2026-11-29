@@ -986,7 +986,12 @@ int getTotalLogs() {
  */
 static bool failMetadataRebuild() {
   qsoMetadataNeedsRebuild = true;
-  if (SPIFFS.exists(METADATA_FILE)) SPIFFS.remove(METADATA_FILE);
+  if (SPIFFS.exists(METADATA_FILE) && !SPIFFS.remove(METADATA_FILE)) {
+    // Couldn't delete it; truncate it instead, which fails to parse next boot.
+    File f = SPIFFS.open(METADATA_FILE, "w");
+    if (f) f.close();
+    else Serial.println("WARNING: couldn't invalidate the stats cache");
+  }
   return false;
 }
 
@@ -1027,15 +1032,21 @@ bool rebuildMetadataFromSD() {
           failedFiles++;
         } else {
           JsonArray logs = doc["logs"];
-          for (JsonObject logObj : logs) {
+          for (JsonVariant entry : logs) {
+            // Anything that isn't a QSO object isn't a contact; don't count it.
+            if (!entry.is<JsonObject>()) continue;
+            JsonObject logObj = entry.as<JsonObject>();
             fresh.totalLogs++;
 
-            unsigned long id = logObj["id"] | 0;
-            if (fresh.oldestLogId == 0 || id < fresh.oldestLogId) {
-              fresh.oldestLogId = id;
-            }
-            if (id > fresh.newestLogId) {
-              fresh.newestLogId = id;
+            // A QSO without an id still counts, but can't move the id range.
+            unsigned long id = logObj["id"] | 0UL;
+            if (id != 0) {
+              if (fresh.oldestLogId == 0 || id < fresh.oldestLogId) {
+                fresh.oldestLogId = id;
+              }
+              if (id > fresh.newestLogId) {
+                fresh.newestLogId = id;
+              }
             }
 
             const char* band = logObj["band"] | "";
