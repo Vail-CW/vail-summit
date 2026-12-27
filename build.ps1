@@ -44,6 +44,7 @@ function Compile-Firmware {
     & $ArduinoCli compile `
         --config-file $ConfigFile `
         --fqbn $Fqbn `
+        --build-property "upload.maximum_size=3801088" `
         --output-dir $BuildDir `
         --export-binaries `
         $ProjectDir
