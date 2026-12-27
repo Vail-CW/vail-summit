@@ -51,6 +51,7 @@
 // (the dump itself reads NVS directly and covers everything)
 extern int cwSpeed;
 extern int cwTone;
+extern volatile bool cwPaddleSwap;
 int getCwKeyTypeAsInt();
 int getVolume();
 int getBrightness();
@@ -294,6 +295,7 @@ struct SettingsBackupSnapshot {
   int  cwSpeed;
   int  cwTone;
   int  keyType;
+  int  paddleSwap;
   int  decoder;
   int  volume;
   int  brightness;
@@ -310,6 +312,7 @@ static void captureSettingsSnapshot(SettingsBackupSnapshot& s) {
   s.cwSpeed    = cwSpeed;
   s.cwTone     = cwTone;
   s.keyType    = getCwKeyTypeAsInt();
+  s.paddleSwap = cwPaddleSwap ? 1 : 0;
   s.decoder    = (int)decoderType;
   s.volume     = getVolume();
   s.brightness = getBrightness();

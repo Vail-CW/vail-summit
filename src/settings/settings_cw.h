@@ -1,6 +1,6 @@
 /*
  * CW Settings Module
- * Handles morse code speed, tone, and key type settings
+ * Handles morse code speed, tone, key type and reversed paddle settings
  */
 
 #ifndef SETTINGS_CW_H
@@ -53,6 +53,7 @@ void loadCWSettings() {
   cwSpeed = cwPrefs.getInt("speed", DEFAULT_WPM);
   cwTone = cwPrefs.getInt("tone", TONE_SIDETONE);
   cwKeyType = clampKeyType(cwPrefs.getInt("keytype", KEY_IAMBIC_B));
+  cwPaddleSwap = cwPrefs.getBool("pswap", false);
   cwPrefs.end();
 
   // Validate settings
@@ -66,7 +67,8 @@ void loadCWSettings() {
   Serial.print(" WPM, ");
   Serial.print(cwTone);
   Serial.print(" Hz, Key type: ");
-  Serial.println(cwKeyType);
+  Serial.print(cwKeyType);
+  Serial.println(cwPaddleSwap ? ", paddles reversed" : "");
 }
 
 // Save CW settings to flash
@@ -83,6 +85,7 @@ void saveCWSettings() {
   ok &= cwPrefs.putInt("speed", cwSpeed) > 0;
   ok &= cwPrefs.putInt("tone", cwTone) > 0;
   ok &= cwPrefs.putInt("keytype", (int)cwKeyType) > 0;
+  ok &= cwPrefs.putBool("pswap", cwPaddleSwap) > 0;
   cwPrefs.end();
 
   if (ok) {

@@ -533,16 +533,19 @@ static lv_obj_t* cw_speed_slider = NULL;
 static lv_obj_t* cw_tone_slider = NULL;
 static lv_obj_t* cw_keytype_value = NULL;  // Changed from dropdown to label
 static lv_obj_t* cw_decoder_value = NULL;
+static lv_obj_t* cw_paddles_value = NULL;
 static lv_obj_t* cw_speed_value = NULL;
 static lv_obj_t* cw_tone_value = NULL;
 
 // CW Settings focus state and row references
-static int cw_settings_focus = 0;  // 0=Speed, 1=Tone, 2=Key Type, 3=Decoder
+static int cw_settings_focus = 0;  // 0=Speed, 1=Tone, 2=Key Type, 3=Paddles, 4=Decoder
 static lv_obj_t* cw_focus_container = NULL;
 static lv_obj_t* cw_speed_row = NULL;
 static lv_obj_t* cw_tone_row = NULL;
 static lv_obj_t* cw_keytype_row = NULL;
+static lv_obj_t* cw_paddles_row = NULL;
 static lv_obj_t* cw_decoder_row = NULL;
+#define CW_SETTINGS_ROWS 5
 
 // Key type names for selector display
 static const char* cw_keytype_names[] = {"Straight", "Iambic A", "Iambic B", "Ultimatic"};
@@ -551,6 +554,9 @@ static const int cw_keytype_count = 4;
 // Decoder type names for selector display
 static const char* cw_decoder_names[] = {"Adaptive", "Direct"};
 static const int cw_decoder_count = 2;
+
+// Paddle orientation names (index = cwPaddleSwap)
+static const char* cw_paddles_names[] = {"Normal", "Reversed"};
 
 // Musical note frequencies in the CW tone range (400-1200 Hz)
 // A4 = 440 Hz standard tuning, includes all semitones (chromatic scale)
@@ -595,78 +601,41 @@ static int snapToNearestNote(int freq) {
 
 // Update visual focus indicator for CW settings rows
 static void cw_update_focus() {
-    // Speed row styling (focus == 0)
-    if (cw_speed_row) {
-        if (cw_settings_focus == 0) {
-            lv_obj_set_style_bg_color(cw_speed_row, LV_COLOR_BG_CARD, 0);
-            lv_obj_set_style_bg_opa(cw_speed_row, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_color(cw_speed_row, LV_COLOR_ACCENT_PRIMARY, 0);
-            lv_obj_set_style_border_width(cw_speed_row, 2, 0);
-        } else {
-            lv_obj_set_style_bg_opa(cw_speed_row, LV_OPA_TRANSP, 0);
-            lv_obj_set_style_border_width(cw_speed_row, 0, 0);
-        }
-    }
-    if (cw_speed_slider) {
-        if (cw_settings_focus == 0) {
-            lv_obj_add_state(cw_speed_slider, LV_STATE_FOCUSED);
-        } else {
-            lv_obj_clear_state(cw_speed_slider, LV_STATE_FOCUSED);
-        }
-    }
+    lv_obj_t* rows[CW_SETTINGS_ROWS] = {
+        cw_speed_row, cw_tone_row, cw_keytype_row, cw_paddles_row, cw_decoder_row
+    };
+    // Selector rows tint their value label; slider rows put the slider in focus state
+    lv_obj_t* values[CW_SETTINGS_ROWS] = {
+        NULL, NULL, cw_keytype_value, cw_paddles_value, cw_decoder_value
+    };
+    lv_obj_t* sliders[CW_SETTINGS_ROWS] = {
+        cw_speed_slider, cw_tone_slider, NULL, NULL, NULL
+    };
 
-    // Tone row styling (focus == 1)
-    if (cw_tone_row) {
-        if (cw_settings_focus == 1) {
-            lv_obj_set_style_bg_color(cw_tone_row, LV_COLOR_BG_CARD, 0);
-            lv_obj_set_style_bg_opa(cw_tone_row, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_color(cw_tone_row, LV_COLOR_ACCENT_PRIMARY, 0);
-            lv_obj_set_style_border_width(cw_tone_row, 2, 0);
-        } else {
-            lv_obj_set_style_bg_opa(cw_tone_row, LV_OPA_TRANSP, 0);
-            lv_obj_set_style_border_width(cw_tone_row, 0, 0);
+    for (int i = 0; i < CW_SETTINGS_ROWS; i++) {
+        bool focused = (i == cw_settings_focus);
+        if (rows[i]) {
+            // Outline, not border: a border grows a content-sized row by 4px and
+            // five rows only just fit in the card
+            if (focused) {
+                lv_obj_set_style_bg_color(rows[i], LV_COLOR_BG_CARD, 0);
+                lv_obj_set_style_bg_opa(rows[i], LV_OPA_COVER, 0);
+                lv_obj_set_style_outline_color(rows[i], LV_COLOR_ACCENT_PRIMARY, 0);
+                lv_obj_set_style_outline_opa(rows[i], LV_OPA_COVER, 0);
+                lv_obj_set_style_outline_width(rows[i], 2, 0);
+            } else {
+                lv_obj_set_style_bg_opa(rows[i], LV_OPA_TRANSP, 0);
+                lv_obj_set_style_outline_width(rows[i], 0, 0);
+            }
         }
-    }
-    if (cw_tone_slider) {
-        if (cw_settings_focus == 1) {
-            lv_obj_add_state(cw_tone_slider, LV_STATE_FOCUSED);
-        } else {
-            lv_obj_clear_state(cw_tone_slider, LV_STATE_FOCUSED);
+        if (sliders[i]) {
+            if (focused) lv_obj_add_state(sliders[i], LV_STATE_FOCUSED);
+            else lv_obj_clear_state(sliders[i], LV_STATE_FOCUSED);
         }
-    }
-
-    // Key type row styling (focus == 2)
-    if (cw_keytype_row) {
-        if (cw_settings_focus == 2) {
-            lv_obj_set_style_bg_color(cw_keytype_row, LV_COLOR_BG_CARD, 0);
-            lv_obj_set_style_bg_opa(cw_keytype_row, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_color(cw_keytype_row, LV_COLOR_ACCENT_PRIMARY, 0);
-            lv_obj_set_style_border_width(cw_keytype_row, 2, 0);
-        } else {
-            lv_obj_set_style_bg_opa(cw_keytype_row, LV_OPA_TRANSP, 0);
-            lv_obj_set_style_border_width(cw_keytype_row, 0, 0);
+        if (values[i]) {
+            lv_obj_set_style_text_color(values[i],
+                focused ? LV_COLOR_ACCENT_PRIMARY : LV_COLOR_TEXT_SECONDARY, 0);
         }
-    }
-    if (cw_keytype_value) {
-        lv_obj_set_style_text_color(cw_keytype_value,
-            cw_settings_focus == 2 ? LV_COLOR_ACCENT_PRIMARY : LV_COLOR_TEXT_SECONDARY, 0);
-    }
-
-    // Decoder row styling (focus == 3)
-    if (cw_decoder_row) {
-        if (cw_settings_focus == 3) {
-            lv_obj_set_style_bg_color(cw_decoder_row, LV_COLOR_BG_CARD, 0);
-            lv_obj_set_style_bg_opa(cw_decoder_row, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_color(cw_decoder_row, LV_COLOR_ACCENT_PRIMARY, 0);
-            lv_obj_set_style_border_width(cw_decoder_row, 2, 0);
-        } else {
-            lv_obj_set_style_bg_opa(cw_decoder_row, LV_OPA_TRANSP, 0);
-            lv_obj_set_style_border_width(cw_decoder_row, 0, 0);
-        }
-    }
-    if (cw_decoder_value) {
-        lv_obj_set_style_text_color(cw_decoder_value,
-            cw_settings_focus == 3 ? LV_COLOR_ACCENT_PRIMARY : LV_COLOR_TEXT_SECONDARY, 0);
     }
 }
 
@@ -705,7 +674,7 @@ static void cw_settings_key_handler(lv_event_t* e) {
     }
     if (key == LV_KEY_DOWN) {
         lv_event_stop_bubbling(e);
-        if (cw_settings_focus < 3) {
+        if (cw_settings_focus < CW_SETTINGS_ROWS - 1) {
             cw_settings_focus++;
             cw_update_focus();
         }
@@ -772,7 +741,13 @@ static void cw_settings_key_handler(lv_event_t* e) {
             setCwKeyTypeFromInt(current);
             markDeferredSave(saveCWSettings);
         }
-        else if (cw_settings_focus == 3 && cw_decoder_value) {
+        else if (cw_settings_focus == 3 && cw_paddles_value) {
+            // Paddles - only two options, so LEFT and RIGHT both flip it
+            cwPaddleSwap = !cwPaddleSwap;
+            lv_label_set_text_fmt(cw_paddles_value, "< %s >", cw_paddles_names[cwPaddleSwap ? 1 : 0]);
+            markDeferredSave(saveCWSettings);
+        }
+        else if (cw_settings_focus == 4 && cw_decoder_value) {
             // Decoder type - toggle between Adaptive and Direct
             int current = clampDecoderType((int)decoderType);
 
@@ -841,14 +816,17 @@ lv_obj_t* createCWSettingsScreen() {
 
     // Content container
     lv_obj_t* content = lv_obj_create(screen);
-    lv_obj_set_size(content, SCREEN_WIDTH - 40, SCREEN_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT - 20);
-    lv_obj_set_pos(content, 20, HEADER_HEIGHT + 10);
+    // Five rows, tight spacing. The card is overflow-visible (slider knob glow),
+    // so anything that doesn't fit draws over the footer instead of scrolling.
+    lv_obj_set_size(content, SCREEN_WIDTH - 40, SCREEN_HEIGHT - HEADER_HEIGHT - FOOTER_HEIGHT - 10);
+    lv_obj_set_pos(content, 20, HEADER_HEIGHT + 5);
     lv_obj_set_layout(content, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(content, 8, 0);
-    lv_obj_set_style_pad_all(content, 10, 0);
+    lv_obj_set_style_pad_row(content, 4, 0);
+    lv_obj_set_style_pad_all(content, 6, 0);
     applyCardStyle(content);
     lv_obj_add_flag(content, LV_OBJ_FLAG_OVERFLOW_VISIBLE);  // Prevent slider clipping
+    lv_obj_clear_flag(content, LV_OBJ_FLAG_SCROLLABLE);
 
     // Create an invisible focus container to receive all key events
     // This bypasses LVGL's widget-level key handling
@@ -871,9 +849,10 @@ lv_obj_t* createCWSettingsScreen() {
     lv_obj_set_size(cw_speed_row, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_layout(cw_speed_row, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(cw_speed_row, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(cw_speed_row, 5, 0);
+    lv_obj_set_style_pad_row(cw_speed_row, 4, 0);
     lv_obj_add_style(cw_speed_row, getStyleTransparent(), 0);
-    lv_obj_set_style_pad_all(cw_speed_row, 8, 0);
+    lv_obj_set_style_pad_hor(cw_speed_row, 8, 0);
+    lv_obj_set_style_pad_ver(cw_speed_row, 5, 0);
     lv_obj_set_style_radius(cw_speed_row, 6, 0);
     lv_obj_clear_flag(cw_speed_row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(cw_speed_row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);  // Prevent slider knob clipping
@@ -906,9 +885,10 @@ lv_obj_t* createCWSettingsScreen() {
     lv_obj_set_size(cw_tone_row, lv_pct(100), LV_SIZE_CONTENT);
     lv_obj_set_layout(cw_tone_row, LV_LAYOUT_FLEX);
     lv_obj_set_flex_flow(cw_tone_row, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(cw_tone_row, 5, 0);
+    lv_obj_set_style_pad_row(cw_tone_row, 4, 0);
     lv_obj_add_style(cw_tone_row, getStyleTransparent(), 0);
-    lv_obj_set_style_pad_all(cw_tone_row, 8, 0);
+    lv_obj_set_style_pad_hor(cw_tone_row, 8, 0);
+    lv_obj_set_style_pad_ver(cw_tone_row, 5, 0);
     lv_obj_set_style_radius(cw_tone_row, 6, 0);
     lv_obj_clear_flag(cw_tone_row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(cw_tone_row, LV_OBJ_FLAG_OVERFLOW_VISIBLE);  // Prevent slider knob clipping
@@ -943,7 +923,8 @@ lv_obj_t* createCWSettingsScreen() {
     lv_obj_set_flex_flow(cw_keytype_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(cw_keytype_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_style(cw_keytype_row, getStyleTransparent(), 0);
-    lv_obj_set_style_pad_all(cw_keytype_row, 8, 0);
+    lv_obj_set_style_pad_hor(cw_keytype_row, 8, 0);
+    lv_obj_set_style_pad_ver(cw_keytype_row, 5, 0);
     lv_obj_set_style_radius(cw_keytype_row, 6, 0);
     lv_obj_clear_flag(cw_keytype_row, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -957,6 +938,27 @@ lv_obj_t* createCWSettingsScreen() {
     lv_obj_set_style_text_color(cw_keytype_value, LV_COLOR_ACCENT_PRIMARY, 0);
     lv_obj_set_style_text_font(cw_keytype_value, getThemeFonts()->font_subtitle, 0);
 
+    // Paddle orientation row (swaps dit and dah for paddle key types)
+    cw_paddles_row = lv_obj_create(content);
+    lv_obj_set_size(cw_paddles_row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_layout(cw_paddles_row, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(cw_paddles_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(cw_paddles_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_style(cw_paddles_row, getStyleTransparent(), 0);
+    lv_obj_set_style_pad_hor(cw_paddles_row, 8, 0);
+    lv_obj_set_style_pad_ver(cw_paddles_row, 5, 0);
+    lv_obj_set_style_radius(cw_paddles_row, 6, 0);
+    lv_obj_clear_flag(cw_paddles_row, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t* paddles_label = lv_label_create(cw_paddles_row);
+    lv_label_set_text(paddles_label, "Paddles");
+    lv_obj_add_style(paddles_label, getStyleLabelSubtitle(), 0);
+
+    cw_paddles_value = lv_label_create(cw_paddles_row);
+    lv_label_set_text_fmt(cw_paddles_value, "< %s >", cw_paddles_names[cwPaddleSwap ? 1 : 0]);
+    lv_obj_set_style_text_color(cw_paddles_value, LV_COLOR_ACCENT_PRIMARY, 0);
+    lv_obj_set_style_text_font(cw_paddles_value, getThemeFonts()->font_subtitle, 0);
+
     // Decoder type setting row
     cw_decoder_row = lv_obj_create(content);
     lv_obj_set_size(cw_decoder_row, lv_pct(100), LV_SIZE_CONTENT);
@@ -964,7 +966,8 @@ lv_obj_t* createCWSettingsScreen() {
     lv_obj_set_flex_flow(cw_decoder_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(cw_decoder_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_style(cw_decoder_row, getStyleTransparent(), 0);
-    lv_obj_set_style_pad_all(cw_decoder_row, 8, 0);
+    lv_obj_set_style_pad_hor(cw_decoder_row, 8, 0);
+    lv_obj_set_style_pad_ver(cw_decoder_row, 5, 0);
     lv_obj_set_style_radius(cw_decoder_row, 6, 0);
     lv_obj_clear_flag(cw_decoder_row, LV_OBJ_FLAG_SCROLLABLE);
 

@@ -734,6 +734,7 @@ char readKeyboardNonBlocking() {
 void readPaddles(bool &dit, bool &dah) {
   dit = (digitalRead(DIT_PIN) == PADDLE_ACTIVE) || (touchRead(TOUCH_DIT_PIN) > TOUCH_THRESHOLD);
   dah = (digitalRead(DAH_PIN) == PADDLE_ACTIVE) || (touchRead(TOUCH_DAH_PIN) > TOUCH_THRESHOLD);
+  applyPaddleSwap(dit, dah);
 }
 
 // ============================================
