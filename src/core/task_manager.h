@@ -444,6 +444,20 @@ void IRAM_ATTR processAudioRequests() {
     }
 }
 
+// Reversed paddles (CW Settings), loaded/saved by settings_cw.h. Swaps dit and
+// dah for every reader, jack and touch pads both. It doesn't look at key type
+// on purpose: Bluetooth HID/MIDI run their own keyer modes, so one plain swap
+// is the only thing that behaves the same everywhere.
+volatile bool cwPaddleSwap = false;
+
+static inline void applyPaddleSwap(bool &dit, bool &dah) {
+    if (cwPaddleSwap) {
+        bool t = dit;
+        dit = dah;
+        dah = t;
+    }
+}
+
 /*
  * Sample paddle input and call registered callback
  * Called by audio task for precise timing (~1ms intervals)
@@ -461,6 +475,7 @@ void IRAM_ATTR samplePaddleInput() {
     if (!rawDah) {
         rawDah = (touchRead(TOUCH_DAH_PIN) > TOUCH_THRESHOLD);
     }
+    applyPaddleSwap(rawDit, rawDah);
 
     unsigned long now = millis();
 
